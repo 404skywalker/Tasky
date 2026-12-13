@@ -515,6 +515,12 @@ body.multiselect .drag-handle{display:none}
 .att-add{ align-self:center; }
 .img-viewer{ position:fixed; inset:0; background:rgba(0,0,0,.82); z-index:400; display:flex; align-items:center; justify-content:center; cursor:zoom-out; }
 .img-viewer img{ max-width:92vw; max-height:92vh; border-radius:10px; }
+/* quick-add modal */
+.qa-modal{ max-width:560px; }
+.qa-head{ display:flex; align-items:center; justify-content:space-between; padding:15px 18px 2px; }
+.qa-h-title{ font-family:var(--font-display,inherit); font-weight:700; font-size:16px; }
+.qa-compose{ border:none; box-shadow:none; background:transparent; margin:0; padding:10px 18px 18px; }
+.qa-compose .c-title{ font-size:16px; }
 </style>
 </head>
 <body>
@@ -1390,6 +1396,73 @@ function submitCompose(){
 }
 window.__TASKY_READY=false;
 
+/* ============ NEW: quick-add modal (works from any view/layout) ============ */
+function openQuickAdd(projectId,sectionId,initialTitle){
+  closeModal();
+  const existing=document.getElementById("qaBd"); if(existing) existing.remove();
+  const ctx=defaultCtx();
+  const qa={ projectId:(projectId!=null?projectId:(ctx.projectId||"inbox")), sectionId:sectionId||null, due:ctx.due||null, dueTime:null, priority:4, labels:(ctx.labels||[]).slice(), recur:null, deadline:null, duration:null, startDate:null };
+  const bd=document.createElement("div"); bd.className="modal-backdrop"; bd.id="qaBd";
+  const close=()=>{ if(bd.parentNode) bd.remove(); };
+  bd.onclick=e=>{ if(e.target===bd) close(); };
+  bd.innerHTML=`<div class="modal qa-modal">
+    <div class="qa-head"><span class="qa-h-title">Add task</span><button class="icon-btn qa-x" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="compose qa-compose">
+      <input class="c-title" placeholder="Task name — try 'Report tomorrow 3pm !1 #Work @urgent every week'">
+      <textarea class="c-desc" rows="1" placeholder="Description"></textarea>
+      <div class="compose-tools">
+        <button class="ctool t-due"></button>
+        <button class="ctool t-pri"></button>
+        <button class="ctool t-lab"></button>
+        <button class="ctool t-recur"></button>
+        <button class="ctool t-more"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+      </div>
+      <div class="compose-foot">
+        <button class="proj-select"></button>
+        <div class="spacer"></div>
+        <button class="btn btn-ghost b-cancel">Cancel</button>
+        <button class="btn btn-primary b-add" disabled>Add task</button>
+      </div>
+      <div class="hint">Type naturally: <code>tomorrow</code>, <code>next mon</code>, <code>jul 30</code>, <code>3pm</code>, <code>!1</code>–<code>!4</code>, <code>+30m</code>, <code>#Project</code>, <code>@label</code>, <code>every week</code>. Enter adds · Esc closes.</div>
+    </div></div>`;
+  document.body.appendChild(bd);
+  const q=s=>bd.querySelector(s);
+  const title=q(".c-title"), desc=q(".c-desc"), addBtn=q(".b-add");
+  if(initialTitle){ title.value=initialTitle; }
+  const sync=()=>{ addBtn.disabled=title.value.trim()===""; };
+  const paintDue=()=>{ const b=q(".t-due"); b.className="ctool t-due"+(qa.due?" set":""); b.innerHTML=`${icoDate}${qa.due?esc(fmtDue(qa.due,qa.dueTime)):"Date"}`; };
+  const paintPri=()=>{ const b=q(".t-pri"); b.className="ctool t-pri"+(qa.priority<4?" set":""); b.style.color=qa.priority<4?"var(--p"+qa.priority+")":""; b.innerHTML=`${icoFlag}${qa.priority<4?"P"+qa.priority:"Priority"}`; };
+  const paintLab=()=>{ const b=q(".t-lab"); b.className="ctool t-lab"+(qa.labels.length?" set":""); b.innerHTML=`${icoTag}${qa.labels.length?qa.labels.length+" label"+(qa.labels.length>1?"s":""):"Labels"}`; };
+  const paintRec=()=>{ const b=q(".t-recur"); b.className="ctool t-recur"+(qa.recur?" set":""); b.innerHTML=`${icoRepeat}${qa.recur?esc(recurLabel(qa.recur)):"Repeat"}`; };
+  const paintProj=()=>{ const b=q(".proj-select"); const p=P(qa.projectId); const sName=(qa.sectionId&&p)?((p.sections||[]).find(s=>s.id===qa.sectionId)||{}).name:""; b.innerHTML=`<span class="proj-dot" style="background:${projColor(qa.projectId)}"></span>${esc(projName(qa.projectId))}${sName?" / "+esc(sName):""}`; };
+  title.oninput=sync; sync();
+  title.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); submit(); } if(e.key==="Escape"){ e.preventDefault(); close(); } };
+  desc.oninput=()=>autoGrow(desc); autoGrow(desc);
+  desc.onkeydown=e=>{ if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){ e.preventDefault(); submit(); } if(e.key==="Escape"){ e.preventDefault(); close(); } };
+  q(".t-due").onclick=e=>dueMenu(e.currentTarget,null,(v,tm)=>{ qa.due=v; qa.dueTime=tm; paintDue(); });
+  q(".t-pri").onclick=e=>priorityMenu(e.currentTarget,qa.priority,v=>{ qa.priority=v; paintPri(); });
+  q(".t-lab").onclick=e=>labelPicker(e.currentTarget,qa.labels,arr=>{ qa.labels=arr; paintLab(); });
+  q(".t-recur").onclick=e=>recurMenu(e.currentTarget,qa.recur,v=>{ qa.recur=v; if(v&&!qa.due)qa.due=todayStr(); paintRec(); paintDue(); });
+  q(".t-more").onclick=e=>popMenu(e.currentTarget,[
+    {icon:icoDeadline,label:qa.deadline?"Deadline: "+fmtDue(qa.deadline):"Add deadline",fn:()=>dueMenu(e.currentTarget,null,v=>{ qa.deadline=v; })},
+    {icon:icoClock,label:qa.duration?"Duration: "+fmtDur(qa.duration):"Add duration",fn:()=>durationMenu(e.currentTarget,qa.duration,v=>{ qa.duration=v; })},
+    {icon:icoDate,label:qa.startDate?"Starts: "+fmtDue(qa.startDate):"Start / hide until…",fn:()=>dueMenu(e.currentTarget,null,v=>{ qa.startDate=v; })},
+  ]);
+  q(".proj-select").onclick=e=>projectPicker(e.currentTarget,qa.projectId,qa.sectionId,(pid,sid)=>{ qa.projectId=pid; qa.sectionId=sid; paintProj(); });
+  q(".qa-x").onclick=close; q(".b-cancel").onclick=close; addBtn.onclick=()=>submit();
+  function submit(){ const raw=title.value.trim(); if(!raw) return; const pr=parseQuick(raw);
+    const t={id:uid(),title:pr.title||raw,desc:desc.value.trim(),done:false,
+      projectId:pr.projectId||qa.projectId,sectionId:pr.projectId?(pr.sectionId||null):qa.sectionId,parentId:null,
+      priority:pr.priority||qa.priority||4,due:pr.due||qa.due,dueTime:pr.dueTime||qa.dueTime,deadline:pr.deadline||qa.deadline,duration:pr.duration||qa.duration,
+      recur:pr.recur||qa.recur,labels:Array.from(new Set([...(qa.labels||[]),...pr.labels])),startDate:pr.startDate||qa.startDate||null,attachments:[],timeSpent:0,
+      comments:[],reminders:[],order:(Math.max(0,...state.tasks.map(x=>x.order||0))+1),created:Date.now()};
+    state.tasks.push(t); logActivity("created",t.title); persist(); renderMain(); toast("Task added");
+    title.value=""; desc.value=""; autoGrow(desc); sync(); title.focus();
+  }
+  paintDue(); paintPri(); paintLab(); paintRec(); paintProj();
+  setTimeout(()=>title.focus(),30);
+}
+
 /* ============ task actions ============ */
 function toggleDone(t){
   if(!t.done){
@@ -2012,7 +2085,7 @@ function openPalette(){
 function renderPalette(back,qv){
   const list=back.querySelector(".cmdk-list"); const q=(qv||"").toLowerCase().trim(); cmdItems=[]; cmdSel=0;
   const actions=[
-    {g:"Create",label:"Add task",icon:icoPlus,fn:()=>{ if(["completed","dashboard","calendar","habits","trash","activity","search"].includes(view.type)) setView("today"); startCompose(null,null,null); }},
+    {g:"Create",label:"Add task",icon:icoPlus,fn:()=>{ openQuickAdd(view.type==="project"?view.id:null,null); }},
     {g:"Create",label:"New project",icon:icoBoard,fn:addProject},
     {g:"Create",label:"New filter",icon:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18l-7 8v6l-4-2v-4z" stroke-linejoin="round"/></svg>`,fn:addFilter},
     {g:"Create",label:"New label",icon:icoTag,fn:createLabel},
@@ -2282,7 +2355,7 @@ function closeSidebarMobile(){ document.getElementById("sidebar").classList.remo
 document.getElementById("themeBtn").onclick=toggleTheme;
 document.getElementById("syncBtn").onclick=openSyncModal;
 document.getElementById("menuMore").onclick=e=>settingsMenu(e.currentTarget);
-document.getElementById("sbAddTask").onclick=()=>{ closeSidebarMobile(); if(["completed","dashboard","calendar","habits","trash","activity","search"].includes(view.type)) setView("today"); startCompose(view.type==="project"?view.id:null,null,null); };
+document.getElementById("sbAddTask").onclick=()=>{ closeSidebarMobile(); openQuickAdd(view.type==="project"?view.id:null,null); };
 document.getElementById("addProjBtn").onclick=e=>{ e.stopPropagation(); addProject(); };
 document.getElementById("addFilterBtn").onclick=e=>{ e.stopPropagation(); addFilter(); };
 document.getElementById("addLabelBtn").onclick=e=>{ e.stopPropagation(); createLabel(); };
@@ -2298,7 +2371,7 @@ window.addEventListener("keydown",e=>{
   if((e.metaKey||e.ctrlKey)&&(e.key==="k"||e.key==="K")){ e.preventDefault(); openPalette(); return; }
   if(e.key==="Escape"){ if(document.getElementById("goalBack")){ closeGoal(); return; } if(document.getElementById("cmdkBack")){ closePalette(); return; } if(popEl){ closePop(); return; } if(document.getElementById("modalBd")){ closeModal(); return; } if(selection.size){ clearSelection(); return; } }
   if(e.target.matches("input,textarea")) return;
-  if(e.key==="a"||e.key==="A"){ e.preventDefault(); if(["completed","dashboard","calendar","habits","trash","activity","search"].includes(view.type)) setView("today"); startCompose(view.type==="project"?view.id:null,null,null); }
+  if(e.key==="a"||e.key==="A"){ e.preventDefault(); openQuickAdd(view.type==="project"?view.id:null,null); }
   if(e.key==="f"||e.key==="F"){ e.preventDefault(); openSearch(); }
   if(e.key==="t"||e.key==="T"){ setView("today"); }
   if(e.key==="u"||e.key==="U"){ setView("upcoming"); }
@@ -2773,8 +2846,8 @@ function renderAttachments(bd,t){ const box=bd.querySelector(".d-attach"); if(!b
 /* ============ NEW: launch params (share-target + shortcuts) ============ */
 function handleLaunchParams(){ try{ const p=new URLSearchParams(location.search); const action=p.get("action"); const v=p.get("view");
   const shared=[p.get("title"),p.get("text"),p.get("url")].filter(Boolean).join(" ").trim();
-  if(shared){ setView("inbox"); startCompose(null,null,null); if(compose) compose.title=shared; setTimeout(()=>{ if(compose){ compose.title=shared; const i=document.querySelector(".compose .c-title"); if(i){ i.value=shared; i.dispatchEvent(new Event("input")); i.focus(); } } },60); history.replaceState(null,"",location.pathname); return; }
-  if(action==="add"){ setView("today"); startCompose(null,null,null); history.replaceState(null,"",location.pathname); return; }
+  if(shared){ openQuickAdd(null,null,shared); history.replaceState(null,"",location.pathname); return; }
+  if(action==="add"){ openQuickAdd(null,null); history.replaceState(null,"",location.pathname); return; }
   if(action==="search"){ setView("today"); setTimeout(()=>{ const s=document.getElementById("searchBtn"); if(s) s.click(); },60); history.replaceState(null,"",location.pathname); return; }
   if(v&&["today","upcoming","inbox","all","calendar","habits","dashboard"].includes(v)){ setView(v); history.replaceState(null,"",location.pathname); }
 }catch(e){} }
