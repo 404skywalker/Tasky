@@ -515,6 +515,9 @@ body.multiselect .drag-handle{display:none}
 .att-add{ align-self:center; }
 .img-viewer{ position:fixed; inset:0; background:rgba(0,0,0,.82); z-index:400; display:flex; align-items:center; justify-content:center; cursor:zoom-out; }
 .img-viewer img{ max-width:92vw; max-height:92vh; border-radius:10px; }
+/* calendar recurring projection */
+.cal-task.ghost{ opacity:.5; border-left-style:dashed; }
+.cal-task .ct-recur{ opacity:.65; vertical-align:-1px; margin-left:1px; }
 /* quick-add modal */
 .qa-modal{ max-width:560px; }
 .qa-head{ display:flex; align-items:center; justify-content:space-between; padding:15px 18px 2px; }
@@ -1277,12 +1280,21 @@ function renderCalendar(root,taskSet){
   wrap.appendChild(dowrow);
   const grid=document.createElement("div"); grid.className="cal-grid";
   const first=new Date(calMonth.y,calMonth.m,1); const start=new Date(first.getTime()-first.getDay()*864e5);
+  // Project recurring tasks forward across the visible window (read-only "ghost" occurrences).
+  const winStart=start.getTime(), winEnd=start.getTime()+41*864e5; const ghostByDate={};
+  src.filter(t=>t.recur&&!t.done&&t.due).forEach(t=>{ let occ=t.due, guard=0;
+    while(guard++<500){ occ=nextRecur(t.recur,occ); if(!occ) break; const tm=parseYMD(occ).getTime(); if(tm>winEnd) break; if(tm>=winStart){ (ghostByDate[occ]=ghostByDate[occ]||[]).push(t); } }
+  });
+  const byTime=(a,b)=>(a.dueTime||"99").localeCompare(b.dueTime||"99");
+  const recurIco=`<svg class="ct-recur" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="10" height="10"><path d="M4 4v5h5M20 20v-5h-5M20 9a8 8 0 00-14-4M4 15a8 8 0 0014 4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   for(let i=0;i<42;i++){
     const d=new Date(start.getTime()+i*864e5); const ymd=todayStr(d); const wknd=d.getDay()===0||d.getDay()===6;
     const cell=document.createElement("div"); cell.className="cal-cell"+(d.getMonth()!==calMonth.m?" other":"")+(ymd===todayStr()?" today":"")+(wknd?" weekend":"");
     cell.innerHTML=`<div class="cal-num">${d.getDate()}</div><button class="cal-add" title="Add task"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg></button>`;
-    const items=(byDate[ymd]||[]).sort((a,b)=>(a.dueTime||"99").localeCompare(b.dueTime||"99"));
-    items.slice(0,3).forEach(t=>{ const col=t.priority<4?'var(--p'+t.priority+')':projColor(t.projectId); const it=document.createElement("div"); it.className="cal-task"; it.style.borderLeftColor=col; it.innerHTML=`<span class="cd" style="background:${col}"></span>${t.dueTime?`<span class="ct-time">${fmtTime(t.dueTime)}</span> `:""}${esc(t.title)}`; it.onclick=e=>{ e.stopPropagation(); openDetail(t.id); }; cell.appendChild(it); });
+    const real=(byDate[ymd]||[]).slice().sort(byTime).map(t=>({t,ghost:false}));
+    const ghosts=(ghostByDate[ymd]||[]).slice().sort(byTime).map(t=>({t,ghost:true}));
+    const items=real.concat(ghosts);
+    items.slice(0,3).forEach(e=>{ const t=e.t; const col=t.priority<4?'var(--p'+t.priority+')':projColor(t.projectId); const it=document.createElement("div"); it.className="cal-task"+(e.ghost?" ghost":""); it.style.borderLeftColor=col; it.innerHTML=`<span class="cd" style="background:${col}"></span>${t.dueTime?`<span class="ct-time">${fmtTime(t.dueTime)}</span> `:""}${esc(t.title)}${t.recur?" "+recurIco:""}`; it.title=e.ghost?"Repeats here ("+recurLabel(t.recur)+") — opens the task":t.title; it.onclick=ev=>{ ev.stopPropagation(); openDetail(t.id); }; cell.appendChild(it); });
     if(items.length>3){ const m=document.createElement("div"); m.className="cal-more"; m.textContent="+"+(items.length-3)+" more"; m.onclick=e=>{ e.stopPropagation(); setView("upcoming"); }; cell.appendChild(m); }
     cell.querySelector(".cal-add").onclick=e=>{ e.stopPropagation(); startComposeWithDate(ymd); };
     cell.onclick=()=>{ startComposeWithDate(ymd); };
