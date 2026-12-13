@@ -1,5 +1,5 @@
 /* Tasky service worker — offline app shell caching */
-const CACHE = "tasky-v3.7.0";
+const CACHE = "tasky-v3.8.0";
 const ASSETS = [
   "./",
   "./index.html",
@@ -27,6 +27,16 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET") return;
+  // Navigations (including share-target / shortcut URLs with query strings):
+  // serve the cached app shell, ignoring the query string, so they work offline.
+  if (req.mode === "navigate") {
+    e.respondWith(
+      fetch(req).catch(() =>
+        caches.match(req, { ignoreSearch: true }).then(c => c || caches.match("./index.html"))
+      )
+    );
+    return;
+  }
   // Cache-first for our own assets, with network fallback + runtime caching.
   e.respondWith(
     caches.match(req).then(cached => {
