@@ -1,5 +1,5 @@
 /* Tasky service worker — offline app shell caching */
-const CACHE = "tasky-v3.9.3";
+const CACHE = "tasky-v3.9.4";
 const ASSETS = [
   "./",
   "./index.html",
